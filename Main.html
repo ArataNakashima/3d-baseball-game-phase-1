@@ -1,0 +1,2326 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>3D野球ゲーム Phase 2.1 - 7人守備連動＆内野送球再現</title>
+  <!-- Three.js r128 CDN -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <style>
+    :root {
+      --bg-panel: rgba(15, 23, 42, 0.86);
+      --border-panel: rgba(148, 163, 184, 0.28);
+      --accent: #38bdf8;
+      --accent-green: #22c55e;
+      --accent-amber: #f59e0b;
+      --accent-red: #ef4444;
+      --text-main: #f8fafc;
+      --text-sub: #cbd5e1;
+    }
+
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #0f172a;
+      font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic", "Meiryo", system-ui, -apple-system, sans-serif;
+      color: var(--text-main);
+    }
+
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* トップHUD */
+    .hud-top {
+      position: fixed;
+      top: 14px;
+      left: 14px;
+      right: 14px;
+      z-index: 10;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      pointer-events: none;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .title-card {
+      background: var(--bg-panel);
+      backdrop-filter: blur(10px);
+      border: 1px solid var(--border-panel);
+      border-radius: 14px;
+      padding: 12px 16px;
+      pointer-events: auto;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+      max-width: 460px;
+    }
+
+    .title-card .badge {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(56, 189, 248, 0.2);
+      color: var(--accent);
+      border: 1px solid rgba(56, 189, 248, 0.4);
+      margin-bottom: 5px;
+    }
+
+    .title-card h1 {
+      margin: 0 0 8px 0;
+      font-size: 16px;
+      font-weight: 800;
+      letter-spacing: 0.02em;
+    }
+
+    .top-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 6px;
+    }
+
+    .mode-group {
+      display: flex;
+      background: rgba(15, 23, 42, 0.85);
+      border-radius: 9px;
+      padding: 3px;
+      border: 1px solid rgba(148, 163, 184, 0.25);
+    }
+
+    .mode-btn {
+      background: transparent;
+      color: var(--text-sub);
+      border: none;
+      border-radius: 6px;
+      padding: 5px 9px;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .mode-btn.active {
+      background: #334155;
+      color: #ffffff;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+    }
+
+    .btn-fungo {
+      background: linear-gradient(135deg, #0ea5e9 0%, #2563eb 100%);
+      color: #ffffff;
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      border-radius: 10px;
+      padding: 8px 16px;
+      font-size: 13px;
+      font-weight: 800;
+      letter-spacing: 0.03em;
+      cursor: pointer;
+      box-shadow: 0 4px 14px rgba(14, 165, 233, 0.45);
+      transition: transform 0.12s ease, box-shadow 0.12s ease, opacity 0.15s ease;
+    }
+
+    .btn-fungo:hover:not(:disabled) {
+      transform: translateY(-1px);
+      box-shadow: 0 6px 18px rgba(14, 165, 233, 0.65);
+    }
+
+    .btn-fungo:active:not(:disabled) {
+      transform: translateY(1px);
+    }
+
+    .btn-fungo:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    .btn-cam {
+      background: rgba(30, 41, 59, 0.9);
+      color: var(--text-main);
+      border: 1px solid rgba(148, 163, 184, 0.3);
+      border-radius: 9px;
+      padding: 7px 11px;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background 0.15s ease;
+    }
+
+    .btn-cam:hover {
+      background: rgba(51, 65, 85, 0.95);
+    }
+
+    .hint-text {
+      margin: 0;
+      font-size: 11px;
+      color: var(--text-sub);
+    }
+
+    /* プレイ結果バナー */
+    .result-banner {
+      position: fixed;
+      top: 138px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-10px);
+      z-index: 15;
+      background: rgba(15, 23, 42, 0.92);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      border-radius: 14px;
+      padding: 10px 26px;
+      text-align: center;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.25s ease, transform 0.25s ease;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+    }
+
+    .result-banner.visible {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    .result-banner .result-call {
+      font-size: 24px;
+      font-weight: 900;
+      letter-spacing: 0.08em;
+    }
+
+    .result-banner .result-call.out {
+      color: #4ade80;
+      text-shadow: 0 0 14px rgba(74, 222, 128, 0.45);
+    }
+
+    .result-banner .result-call.hit {
+      color: #fbbf24;
+      text-shadow: 0 0 14px rgba(251, 191, 36, 0.45);
+    }
+
+    .result-banner .result-detail {
+      font-size: 12px;
+      color: var(--text-sub);
+      margin-top: 2px;
+    }
+
+    /* ログパネル */
+    .log-panel {
+      width: 365px;
+      max-width: calc(100vw - 28px);
+      background: var(--bg-panel);
+      backdrop-filter: blur(10px);
+      border: 1px solid var(--border-panel);
+      border-radius: 14px;
+      padding: 12px;
+      pointer-events: auto;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    }
+
+    .log-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 6px;
+      gap: 8px;
+    }
+
+    .log-header h2 {
+      margin: 0;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--accent);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .param-summary {
+      font-size: 10px;
+      color: #94a3b8;
+      background: rgba(15, 23, 42, 0.65);
+      border-radius: 6px;
+      padding: 4px 7px;
+      margin-bottom: 8px;
+      line-height: 1.4;
+    }
+
+    .btn-copy {
+      background: rgba(56, 189, 248, 0.18);
+      color: #e0f2fe;
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      border-radius: 7px;
+      padding: 5px 10px;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.18s ease;
+    }
+
+    .btn-copy:hover {
+      background: rgba(56, 189, 248, 0.32);
+    }
+
+    .btn-copy.copied {
+      background: rgba(34, 197, 94, 0.3);
+      border-color: #4ade80;
+      color: #bbf7d0;
+    }
+
+    .log-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 225px;
+      overflow-y: auto;
+      font-size: 11px;
+      line-height: 1.45;
+    }
+
+    .log-empty {
+      color: #94a3b8;
+      text-align: center;
+      padding: 14px 8px;
+      border: 1px dashed rgba(148, 163, 184, 0.25);
+      border-radius: 8px;
+    }
+
+    .log-item {
+      background: rgba(30, 41, 59, 0.78);
+      border: 1px solid rgba(148, 163, 184, 0.16);
+      border-radius: 8px;
+      padding: 6px 9px;
+      user-select: text;
+      -webkit-user-select: text;
+    }
+
+    .log-item-top {
+      display: flex;
+      justify-content: space-between;
+      font-weight: 700;
+      margin-bottom: 2px;
+    }
+
+    .tag-res-out { color: #4ade80; }
+    .tag-res-single { color: #fbbf24; }
+    .tag-res-extra { color: #fb7185; }
+    .tag-res-hr { color: #c084fc; }
+
+    .log-item-route {
+      color: #7dd3fc;
+      font-size: 10.5px;
+      margin-bottom: 2px;
+    }
+
+    .log-item-metrics {
+      color: #cbd5e1;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* ボトムステータスバー */
+    .hud-bottom {
+      position: fixed;
+      bottom: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 10;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      width: calc(100% - 28px);
+      max-width: 640px;
+      pointer-events: none;
+    }
+
+    .status-pill {
+      font-size: 12px;
+      font-weight: 600;
+      color: #f1f5f9;
+      background: rgba(15, 23, 42, 0.82);
+      backdrop-filter: blur(8px);
+      padding: 6px 16px;
+      border-radius: 999px;
+      border: 1px solid rgba(148, 163, 184, 0.28);
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+      pointer-events: auto;
+      text-align: center;
+    }
+
+    @media (max-width: 820px) {
+      .title-card { max-width: 100%; width: 100%; }
+      .log-panel { width: 100%; }
+      .result-banner { top: auto; bottom: 65px; }
+    }
+  </style>
+</head>
+<body>
+  <div id="canvas-container"></div>
+
+  <!-- 上部HUD -->
+  <div class="hud-top">
+    <div class="title-card">
+      <div class="badge">PHASE 2.1 : 7-PLAYER DEFENSE & INFIELD THROW</div>
+      <h1>3D野球ゲーム Phase 2.1 - 7人守備連動ノック</h1>
+      <div class="top-controls">
+        <button id="btn-start-fungo" class="btn-fungo">⚾ ノック開始 (Space)</button>
+        <div class="mode-group" id="hit-type-group" title="打球種別の選択">
+          <button class="mode-btn active" data-type="RANDOM">ランダム</button>
+          <button class="mode-btn" data-type="GROUNDER">内野ゴロ</button>
+          <button class="mode-btn" data-type="LINER">ライナー</button>
+          <button class="mode-btn" data-type="FLY">外野フライ</button>
+        </div>
+        <button id="btn-toggle-cam" class="btn-cam">📷 視点: 自動追従</button>
+      </div>
+      <p class="hint-text">ドラッグで視点回転 / ホイールでズーム / Spaceキーで打球発射</p>
+    </div>
+
+    <div class="log-panel">
+      <div class="log-header">
+        <h2>📊 守備連動・計測ログ（直近5球）</h2>
+        <button id="btn-copy-log" class="btn-copy" title="物理設定と直近5球の記録をコピー">ログをコピー</button>
+      </div>
+      <div id="param-summary" class="param-summary"></div>
+      <div id="log-list" class="log-list">
+        <div class="log-empty">「ノック開始」または Spaceキー で内野・外野へノック開始</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- プレイ判定バナー -->
+  <div id="result-banner" class="result-banner">
+    <div id="result-call" class="result-call out">アウト！</div>
+    <div id="result-detail" class="result-detail">遊撃手ゴロ捕球 → 一塁手(1Bカバー)へ送球完了</div>
+  </div>
+
+  <!-- 下部ステータス表示 -->
+  <div class="hud-bottom">
+    <div id="status-pill" class="status-pill">待機中：内野手4人（二遊間2B寄り配置）・外野手3人 守備配置完了</div>
+  </div>
+
+  <script>
+    /**
+     * =========================================================================
+     * 1. GameConfig: 物理定数・球場寸法・野手配置の一元管理
+     * =========================================================================
+     */
+    const GameConfig = {
+      field: {
+        baseDistance: 27.432,       // 塁間 (27.432m) -> 2塁ベース Z = -38.79m
+        moundDistance: 18.44,
+        moundRadius: 2.74,
+        moundHeight: 0.25,
+        infieldDirtRadius: 29.0,
+        warningTrackWidth: 5.0,
+        fenceDistanceSide: 95.0,
+        fenceDistanceCenter: 115.0,
+        fenceHeight: 3.4,
+      },
+      physics: {
+        gravity: 9.8,
+        dragCoeff: 0.0054,
+        magnusLift: 0.0021,
+        ballRadius: 0.075,
+        restitution: 0.42,
+        grassFriction: 0.72,
+        rollingFriction: 3.4,
+      },
+      players: {
+        reactionDelayMin: 0.16,
+        reactionDelayMax: 0.26,
+        maxSpeed: 8.8,
+        acceleration: 18.0,
+        deceleration: 20.5,
+        catchRadiusAir: 1.65,
+        fieldRadiusGround: 1.55,
+        infieldThrowSpeed: 34.0,
+        outfieldThrowSpeed: 38.0,
+        // 定位置初期座標（二塁ベース位置 = (0, 0, -38.79)）
+        positions: {
+          // 1B: 一塁ベース(19.4, -19.4)のやや後方・二塁寄り
+          1: { id: '1B', name: '一塁手', num: '3', pos: new THREE.Vector3(17.2, 0, -23.5) },
+          // 2B: 二塁ベース(0, -38.79)のやや右側・後方（2塁ベース寄り）
+          2: { id: '2B', name: '二塁手', num: '4', pos: new THREE.Vector3(6.8, 0, -35.8) },
+          // SS: 二塁ベース(0, -38.79)のやや左側・後方（2塁ベース寄り）
+          6: { id: 'SS', name: '遊撃手', num: '6', pos: new THREE.Vector3(-6.8, 0, -35.8) },
+          // 3B: 三塁ベース(-19.4, -19.4)のやや後方・遊撃寄り
+          5: { id: '3B', name: '三塁手', num: '5', pos: new THREE.Vector3(-17.2, 0, -23.5) },
+          // 外野手
+          LF: { id: 'LF', name: 'レフト', num: '7', pos: new THREE.Vector3(-45.0, 0, -66.0) },
+          CF: { id: 'CF', name: 'センター', num: '8', pos: new THREE.Vector3(0.0, 0, -82.0) },
+          RF: { id: 'RF', name: 'ライト', num: '9', pos: new THREE.Vector3(45.0, 0, -66.0) },
+        }
+      },
+      fungoHitter: {
+        position: new THREE.Vector3(-1.35, 0, 0.35),
+      }
+    };
+
+    /**
+     * =========================================================================
+     * 2. StadiumBuilder: 3D野球場の構築
+     * =========================================================================
+     */
+    class StadiumBuilder {
+      constructor(scene) {
+        this.scene = scene;
+        const d = GameConfig.field.baseDistance;
+        const s = Math.SQRT1_2;
+        this.firstBasePos = new THREE.Vector3(d * s, 0, -d * s);
+        this.secondBasePos = new THREE.Vector3(0, 0, -d * Math.SQRT2);
+        this.thirdBasePos = new THREE.Vector3(-d * s, 0, -d * s);
+      }
+
+      build() {
+        this.setupEnvironment();
+        this.buildFieldSurface();
+        this.buildBasesAndLines();
+        this.buildOutfieldWall();
+      }
+
+      setupEnvironment() {
+        this.scene.background = new THREE.Color(0x7dd3fc);
+        this.scene.fog = new THREE.FogExp2(0xbae6fd, 0.0022);
+
+        const hemiLight = new THREE.HemisphereLight(0xffffff, 0x3f6212, 0.75);
+        hemiLight.position.set(0, 60, 0);
+        this.scene.add(hemiLight);
+
+        const dirLight = new THREE.DirectionalLight(0xfffbeb, 1.35);
+        dirLight.position.set(45, 85, 55);
+        dirLight.castShadow = true;
+        dirLight.shadow.mapSize.width = 2048;
+        dirLight.shadow.mapSize.height = 2048;
+        dirLight.shadow.camera.near = 10;
+        dirLight.shadow.camera.far = 240;
+        const d = 125;
+        dirLight.shadow.camera.left = -d;
+        dirLight.shadow.camera.right = d;
+        dirLight.shadow.camera.top = d;
+        dirLight.shadow.camera.bottom = -d;
+        dirLight.shadow.bias = -0.0005;
+        this.scene.add(dirLight);
+      }
+
+      createGrassTexture() {
+        const canvas = document.createElement('canvas');
+        canvas.width = 512;
+        canvas.height = 512;
+        const ctx = canvas.getContext('2d');
+
+        ctx.fillStyle = '#2e7d32';
+        ctx.fillRect(0, 0, 512, 512);
+
+        const stripeCount = 8;
+        const stripeWidth = 512 / stripeCount;
+        for (let i = 0; i < stripeCount; i++) {
+          ctx.fillStyle = i % 2 === 0 ? 'rgba(255, 255, 255, 0.05)' : 'rgba(0, 0, 0, 0.05)';
+          ctx.fillRect(i * stripeWidth, 0, stripeWidth, 512);
+        }
+
+        for (let i = 0; i < 6000; i++) {
+          const x = Math.random() * 512;
+          const y = Math.random() * 512;
+          ctx.fillStyle = Math.random() > 0.5 ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.05)';
+          ctx.fillRect(x, y, 2, 2);
+        }
+
+        const texture = new THREE.CanvasTexture(canvas);
+        texture.wrapS = THREE.RepeatWrapping;
+        texture.wrapT = THREE.RepeatWrapping;
+        texture.repeat.set(14, 14);
+        return texture;
+      }
+
+      static getFenceRadiusAtAngle(theta) {
+        const norm = Math.min(1, Math.abs(theta) / (Math.PI / 4));
+        const side = GameConfig.field.fenceDistanceSide;
+        const center = GameConfig.field.fenceDistanceCenter;
+        return center - (center - side) * Math.pow(norm, 1.65);
+      }
+
+      buildFieldSurface() {
+        const grassTex = this.createGrassTexture();
+        const grassMat = new THREE.MeshStandardMaterial({
+          map: grassTex,
+          roughness: 0.88,
+          metalness: 0.02,
+        });
+
+        const dirtMat = new THREE.MeshStandardMaterial({
+          color: 0x9a6b43,
+          roughness: 0.94,
+          metalness: 0.01,
+        });
+
+        const warningDirtMat = new THREE.MeshStandardMaterial({
+          color: 0x855834,
+          roughness: 0.95,
+        });
+
+        const fieldGeo = new THREE.CircleGeometry(150, 64);
+        fieldGeo.rotateX(-Math.PI / 2);
+        const fieldMesh = new THREE.Mesh(fieldGeo, grassMat);
+        fieldMesh.receiveShadow = true;
+        this.scene.add(fieldMesh);
+
+        // ウォーニングトラック
+        const warnShape = new THREE.Shape();
+        const steps = 64;
+        const startAngle = -Math.PI * 0.28;
+        const endAngle = Math.PI * 0.28;
+        for (let i = 0; i <= steps; i++) {
+          const a = startAngle + (endAngle - startAngle) * (i / steps);
+          const r = StadiumBuilder.getFenceRadiusAtAngle(a) + 1.5;
+          const x = Math.sin(a) * r;
+          const z = -Math.cos(a) * r;
+          if (i === 0) warnShape.moveTo(x, -z);
+          else warnShape.lineTo(x, -z);
+        }
+        for (let i = steps; i >= 0; i--) {
+          const a = startAngle + (endAngle - startAngle) * (i / steps);
+          const r = StadiumBuilder.getFenceRadiusAtAngle(a) - GameConfig.field.warningTrackWidth;
+          const x = Math.sin(a) * r;
+          const z = -Math.cos(a) * r;
+          warnShape.lineTo(x, -z);
+        }
+        warnShape.closePath();
+        const warnGeo = new THREE.ShapeGeometry(warnShape);
+        warnGeo.rotateX(-Math.PI / 2);
+        const warnMesh = new THREE.Mesh(warnGeo, warningDirtMat);
+        warnMesh.position.y = 0.008;
+        warnMesh.receiveShadow = true;
+        this.scene.add(warnMesh);
+
+        // 内野ダート
+        const infieldDirtGeo = new THREE.CircleGeometry(
+          GameConfig.field.infieldDirtRadius,
+          48,
+          Math.PI * 0.22,
+          Math.PI * 0.56
+        );
+        infieldDirtGeo.rotateX(-Math.PI / 2);
+        const infieldDirtMesh = new THREE.Mesh(infieldDirtGeo, dirtMat);
+        infieldDirtMesh.position.set(0, 0.012, -13.0);
+        infieldDirtMesh.receiveShadow = true;
+        this.scene.add(infieldDirtMesh);
+
+        const homeCircleGeo = new THREE.CircleGeometry(4.2, 32);
+        homeCircleGeo.rotateX(-Math.PI / 2);
+        const homeCircleMesh = new THREE.Mesh(homeCircleGeo, dirtMat);
+        homeCircleMesh.position.set(0, 0.013, 0);
+        homeCircleMesh.receiveShadow = true;
+        this.scene.add(homeCircleMesh);
+
+        // 内野ダイヤモンド内の芝生
+        const d = GameConfig.field.baseDistance;
+        const innerGrassShape = new THREE.Shape();
+        const inset = 3.2;
+        innerGrassShape.moveTo(0, inset * 1.4);
+        innerGrassShape.lineTo((d - inset) * Math.SQRT1_2, d * Math.SQRT1_2);
+        innerGrassShape.lineTo(0, (d * Math.SQRT2) - inset * 1.4);
+        innerGrassShape.lineTo(-(d - inset) * Math.SQRT1_2, d * Math.SQRT1_2);
+        innerGrassShape.closePath();
+        const innerGrassGeo = new THREE.ShapeGeometry(innerGrassShape);
+        innerGrassGeo.rotateX(-Math.PI / 2);
+        const innerGrassMesh = new THREE.Mesh(innerGrassGeo, grassMat);
+        innerGrassMesh.position.y = 0.016;
+        innerGrassMesh.receiveShadow = true;
+        this.scene.add(innerGrassMesh);
+
+        // ピッチャーマウンド
+        const moundGeo = new THREE.CylinderGeometry(
+          GameConfig.field.moundRadius * 0.45,
+          GameConfig.field.moundRadius,
+          GameConfig.field.moundHeight,
+          32
+        );
+        const moundMesh = new THREE.Mesh(moundGeo, dirtMat);
+        moundMesh.position.set(0, GameConfig.field.moundHeight * 0.5, -GameConfig.field.moundDistance);
+        moundMesh.receiveShadow = true;
+        moundMesh.castShadow = true;
+        this.scene.add(moundMesh);
+
+        const rubberGeo = new THREE.BoxGeometry(0.61, 0.04, 0.15);
+        const whiteMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4 });
+        const rubberMesh = new THREE.Mesh(rubberGeo, whiteMat);
+        rubberMesh.position.set(0, GameConfig.field.moundHeight + 0.01, -GameConfig.field.moundDistance);
+        this.scene.add(rubberMesh);
+      }
+
+      buildBasesAndLines() {
+        const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.5 });
+        const s = Math.SQRT1_2;
+
+        const homeShape = new THREE.Shape();
+        homeShape.moveTo(0, 0);
+        homeShape.lineTo(0.215, -0.215);
+        homeShape.lineTo(0.215, -0.43);
+        homeShape.lineTo(-0.215, -0.43);
+        homeShape.lineTo(-0.215, -0.215);
+        homeShape.closePath();
+        const homeGeo = new THREE.ExtrudeGeometry(homeShape, { depth: 0.03, bevelEnabled: false });
+        homeGeo.rotateX(-Math.PI / 2);
+        const homeMesh = new THREE.Mesh(homeGeo, whiteMat);
+        homeMesh.position.set(0, 0.02, 0.2);
+        this.scene.add(homeMesh);
+
+        const baseGeo = new THREE.BoxGeometry(0.42, 0.07, 0.42);
+        baseGeo.rotateY(Math.PI / 4);
+
+        [this.firstBasePos, this.secondBasePos, this.thirdBasePos].forEach((pos) => {
+          const base = new THREE.Mesh(baseGeo, whiteMat);
+          base.position.copy(pos);
+          base.castShadow = true;
+          base.receiveShadow = true;
+          this.scene.add(base);
+        });
+
+        const lineLen = GameConfig.field.fenceDistanceSide;
+        const lineGeo = new THREE.PlaneGeometry(0.14, lineLen);
+        lineGeo.rotateX(-Math.PI / 2);
+
+        const rightLine = new THREE.Mesh(lineGeo, whiteMat);
+        rightLine.rotation.y = -Math.PI / 4;
+        rightLine.position.set((lineLen * 0.5) * s, 0.022, -(lineLen * 0.5) * s);
+        this.scene.add(rightLine);
+
+        const leftLine = new THREE.Mesh(lineGeo, whiteMat);
+        leftLine.rotation.y = Math.PI / 4;
+        leftLine.position.set(-(lineLen * 0.5) * s, 0.022, -(lineLen * 0.5) * s);
+        this.scene.add(leftLine);
+      }
+
+      buildOutfieldWall() {
+        const wallMat = new THREE.MeshStandardMaterial({ color: 0x1e3a8a, roughness: 0.65 });
+        const topPadMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.4 });
+        const poleMat = new THREE.MeshStandardMaterial({
+          color: 0xfef08a,
+          emissive: 0x854d0e,
+          emissiveIntensity: 0.25,
+        });
+
+        const segments = 48;
+        const startA = -Math.PI * 0.25;
+        const endA = Math.PI * 0.25;
+        const h = GameConfig.field.fenceHeight;
+
+        for (let i = 0; i < segments; i++) {
+          const a1 = startA + (endA - startA) * (i / segments);
+          const a2 = startA + (endA - startA) * ((i + 1) / segments);
+          const r1 = StadiumBuilder.getFenceRadiusAtAngle(a1);
+          const r2 = StadiumBuilder.getFenceRadiusAtAngle(a2);
+
+          const p1 = new THREE.Vector3(Math.sin(a1) * r1, 0, -Math.cos(a1) * r1);
+          const p2 = new THREE.Vector3(Math.sin(a2) * r2, 0, -Math.cos(a2) * r2);
+
+          const segVec = new THREE.Vector3().subVectors(p2, p1);
+          const segLen = segVec.length() + 0.15;
+          const mid = new THREE.Vector3().addVectors(p1, p2).multiplyScalar(0.5);
+          const angle = Math.atan2(segVec.x, segVec.z);
+
+          const wallMesh = new THREE.Mesh(new THREE.BoxGeometry(0.6, h, segLen), wallMat);
+          wallMesh.position.set(mid.x, h * 0.5, mid.z);
+          wallMesh.rotation.y = angle;
+          wallMesh.castShadow = true;
+          wallMesh.receiveShadow = true;
+          this.scene.add(wallMesh);
+
+          const padMesh = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.22, segLen), topPadMat);
+          padMesh.position.set(mid.x, h + 0.05, mid.z);
+          padMesh.rotation.y = angle;
+          this.scene.add(padMesh);
+        }
+
+        const sideR = GameConfig.field.fenceDistanceSide;
+        [-1, 1].forEach((dir) => {
+          const px = dir * sideR * Math.SQRT1_2;
+          const pz = -sideR * Math.SQRT1_2;
+          const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 14, 12), poleMat);
+          pole.position.set(px, 7, pz);
+          this.scene.add(pole);
+        });
+
+        const screenGeo = new THREE.BoxGeometry(24, 9.5, 1.2);
+        const screenMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.8 });
+        const screenMesh = new THREE.Mesh(screenGeo, screenMat);
+        screenMesh.position.set(0, 4.75, -GameConfig.field.fenceDistanceCenter - 2.0);
+        screenMesh.castShadow = true;
+        this.scene.add(screenMesh);
+      }
+    }
+
+    /**
+     * =========================================================================
+     * 3. PlayerCharacter: リアルな等身バランスの野球選手3Dモデル & アニメーション
+     * =========================================================================
+     */
+    class PlayerCharacter {
+      constructor({ name, number = '1', jerseyColor = 0xffffff, capColor = 0x1d4ed8, isBatter = false }) {
+        this.name = name;
+        this.number = number;
+        this.isBatter = isBatter;
+        this.root = new THREE.Group();
+
+        this.animState = 'IDLE';
+        this.animTimer = 0;
+        this.runCycle = 0;
+
+        this.buildModel(jerseyColor, capColor);
+      }
+
+      createJerseyTexture(jerseyColorHex, numberStr) {
+        const canvas = document.createElement('canvas');
+        canvas.width = 256;
+        canvas.height = 256;
+        const ctx = canvas.getContext('2d');
+
+        const color = new THREE.Color(jerseyColorHex);
+        ctx.fillStyle = `#${color.getHexString()}`;
+        ctx.fillRect(0, 0, 256, 256);
+
+        ctx.fillStyle = 'rgba(30, 58, 138, 0.14)';
+        for (let x = 0; x < 256; x += 16) {
+          ctx.fillRect(x, 0, 2, 256);
+        }
+
+        ctx.fillStyle = '#1e3a8a';
+        ctx.font = 'bold 64px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(numberStr, 192, 128);
+
+        return new THREE.CanvasTexture(canvas);
+      }
+
+      createLimbGeometry(radius, length) {
+        const cyl = new THREE.CylinderGeometry(radius, radius * 0.92, length, 12);
+        const topSphere = new THREE.SphereGeometry(radius, 12, 10);
+        topSphere.translate(0, length * 0.5, 0);
+        const botSphere = new THREE.SphereGeometry(radius * 0.92, 12, 10);
+        botSphere.translate(0, -length * 0.5, 0);
+        return { cyl, topSphere, botSphere };
+      }
+
+      buildLimbMesh(radius, length, material) {
+        const holder = new THREE.Group();
+        const parts = this.createLimbGeometry(radius, length);
+        const m1 = new THREE.Mesh(parts.cyl, material);
+        const m2 = new THREE.Mesh(parts.topSphere, material);
+        const m3 = new THREE.Mesh(parts.botSphere, material);
+        m1.castShadow = true;
+        m2.castShadow = true;
+        m3.castShadow = true;
+        holder.add(m1, m2, m3);
+        return holder;
+      }
+
+      buildModel(jerseyColor, capColor) {
+        const skinMat = new THREE.MeshStandardMaterial({ color: 0xf1c27d, roughness: 0.65 });
+        const jerseyTex = this.createJerseyTexture(jerseyColor, this.number);
+        const jerseyMat = new THREE.MeshStandardMaterial({
+          map: this.isBatter ? null : jerseyTex,
+          color: this.isBatter ? jerseyColor : 0xffffff,
+          roughness: 0.6,
+        });
+        const pantsMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.65 });
+        const capMat = new THREE.MeshStandardMaterial({ color: capColor, roughness: 0.55 });
+        const gloveMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.75 });
+        const shoeMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5 });
+        const batMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.45 });
+
+        this.pelvis = new THREE.Group();
+        this.pelvis.position.y = 0.94;
+        this.root.add(this.pelvis);
+
+        const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.16, 0.06, 16), capMat);
+        belt.castShadow = true;
+        this.pelvis.add(belt);
+
+        this.torso = new THREE.Group();
+        this.torso.position.y = 0.03;
+        this.pelvis.add(this.torso);
+
+        const chestMesh = this.buildLimbMesh(0.175, 0.34, jerseyMat);
+        chestMesh.position.y = 0.25;
+        chestMesh.scale.set(1.12, 1.0, 0.78);
+        this.torso.add(chestMesh);
+
+        this.headGroup = new THREE.Group();
+        this.headGroup.position.y = 0.54;
+        this.torso.add(this.headGroup);
+
+        const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.09, 12), skinMat);
+        neck.position.y = 0.02;
+        this.headGroup.add(neck);
+
+        const headMesh = new THREE.Mesh(new THREE.SphereGeometry(0.115, 16, 16), skinMat);
+        headMesh.position.y = 0.12;
+        headMesh.scale.set(0.95, 1.06, 1.0);
+        headMesh.castShadow = true;
+        this.headGroup.add(headMesh);
+
+        const capCrown = new THREE.Mesh(
+          new THREE.SphereGeometry(0.121, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.55),
+          capMat
+        );
+        capCrown.position.y = 0.125;
+        capCrown.castShadow = true;
+        this.headGroup.add(capCrown);
+
+        const capBrim = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.11, 0.12, 0.015, 16, 1, false, -Math.PI * 0.4, Math.PI * 0.8),
+          capMat
+        );
+        capBrim.position.set(0, 0.145, 0.085);
+        capBrim.rotation.x = 0.15;
+        this.headGroup.add(capBrim);
+
+        const createArm = (isLeft) => {
+          const side = isLeft ? 1 : -1;
+          const shoulder = new THREE.Group();
+          shoulder.position.set(side * 0.23, 0.43, 0);
+          this.torso.add(shoulder);
+
+          const upperArm = this.buildLimbMesh(0.055, 0.20, capMat);
+          upperArm.position.y = -0.12;
+          shoulder.add(upperArm);
+
+          const elbow = new THREE.Group();
+          elbow.position.y = -0.25;
+          shoulder.add(elbow);
+
+          const foreArm = this.buildLimbMesh(0.046, 0.19, skinMat);
+          foreArm.position.y = -0.11;
+          elbow.add(foreArm);
+
+          const handGroup = new THREE.Group();
+          handGroup.position.y = -0.23;
+          elbow.add(handGroup);
+
+          if (isLeft && !this.isBatter) {
+            const gloveBase = new THREE.Mesh(new THREE.SphereGeometry(0.098, 14, 14), gloveMat);
+            gloveBase.scale.set(0.75, 1.25, 1.15);
+            gloveBase.position.set(0, -0.04, 0.02);
+            gloveBase.castShadow = true;
+            handGroup.add(gloveBase);
+          } else {
+            const hand = new THREE.Mesh(new THREE.SphereGeometry(0.048, 10, 10), skinMat);
+            handGroup.add(hand);
+          }
+
+          return { shoulder, elbow, handGroup };
+        };
+
+        this.leftArm = createArm(true);
+        this.rightArm = createArm(false);
+
+        if (this.isBatter) {
+          this.bat = new THREE.Group();
+          const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.022, 0.28, 12), batMat);
+          grip.position.y = 0.14;
+          const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.018, 0.58, 14), batMat);
+          barrel.position.y = 0.56;
+          barrel.castShadow = true;
+          this.bat.add(grip, barrel);
+          this.rightArm.handGroup.add(this.bat);
+        }
+
+        const createLeg = (isLeft) => {
+          const side = isLeft ? 1 : -1;
+          const hip = new THREE.Group();
+          hip.position.set(side * 0.105, -0.02, 0);
+          this.pelvis.add(hip);
+
+          const thigh = this.buildLimbMesh(0.075, 0.30, pantsMat);
+          thigh.position.y = -0.19;
+          hip.add(thigh);
+
+          const knee = new THREE.Group();
+          knee.position.y = -0.39;
+          hip.add(knee);
+
+          const shin = this.buildLimbMesh(0.062, 0.30, pantsMat);
+          shin.position.y = -0.18;
+          knee.add(shin);
+
+          const sock = new THREE.Mesh(new THREE.CylinderGeometry(0.063, 0.056, 0.14, 12), capMat);
+          sock.position.y = -0.28;
+          knee.add(sock);
+
+          const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.07, 0.24), shoeMat);
+          shoe.position.set(0, -0.38, 0.045);
+          shoe.castShadow = true;
+          knee.add(shoe);
+
+          return { hip, knee };
+        };
+
+        this.leftLeg = createLeg(true);
+        this.rightLeg = createLeg(false);
+      }
+
+      setState(newState) {
+        if (this.animState !== newState) {
+          this.animState = newState;
+          this.animTimer = 0;
+        }
+      }
+
+      update(dt, speed = 0) {
+        this.animTimer += dt;
+
+        if (this.isBatter) {
+          this.updateBatterAnimation(dt);
+          return;
+        }
+
+        if (this.animState === 'RUN') {
+          const freq = 5.5 + speed * 1.45;
+          this.runCycle += dt * freq;
+          const s = Math.sin(this.runCycle);
+          const c = Math.cos(this.runCycle);
+
+          this.pelvis.position.y = 0.91 + Math.abs(c) * 0.045;
+          this.torso.rotation.x = 0.24;
+          this.torso.rotation.y = -s * 0.14;
+
+          this.leftLeg.hip.rotation.x = s * 0.78;
+          this.leftLeg.knee.rotation.x = Math.max(0, -c) * 0.95 + 0.15;
+
+          this.rightLeg.hip.rotation.x = -s * 0.78;
+          this.rightLeg.knee.rotation.x = Math.max(0, c) * 0.95 + 0.15;
+
+          this.leftArm.shoulder.rotation.x = -s * 0.72;
+          this.leftArm.elbow.rotation.x = -1.15;
+
+          this.rightArm.shoulder.rotation.x = s * 0.72;
+          this.rightArm.elbow.rotation.x = -1.15;
+
+        } else if (this.animState === 'CATCH') {
+          this.pelvis.position.y = 0.84;
+          this.torso.rotation.x = 0.22;
+          this.torso.rotation.y = 0.18;
+
+          this.leftLeg.hip.rotation.x = -0.35;
+          this.leftLeg.knee.rotation.x = 0.65;
+          this.rightLeg.hip.rotation.x = -0.25;
+          this.rightLeg.knee.rotation.x = 0.55;
+
+          this.leftArm.shoulder.rotation.x = -1.85;
+          this.leftArm.shoulder.rotation.z = 0.25;
+          this.leftArm.elbow.rotation.x = -0.35;
+
+          this.rightArm.shoulder.rotation.x = -1.1;
+          this.rightArm.elbow.rotation.x = -0.8;
+
+        } else if (this.animState === 'THROW') {
+          const t = Math.min(1, this.animTimer / 0.42);
+          const swing = Math.sin(t * Math.PI);
+
+          this.pelvis.position.y = 0.88;
+          this.torso.rotation.x = 0.15 + t * 0.25;
+          this.torso.rotation.y = (0.5 - t) * 0.9;
+
+          this.leftLeg.hip.rotation.x = -0.45 * t;
+          this.leftLeg.knee.rotation.x = 0.45 * t;
+          this.rightLeg.hip.rotation.x = 0.35 * t;
+          this.rightLeg.knee.rotation.x = 0.2;
+
+          this.rightArm.shoulder.rotation.x = -2.6 + t * 2.9;
+          this.rightArm.shoulder.rotation.z = -0.2;
+          this.rightArm.elbow.rotation.x = -0.7 * (1 - swing);
+
+          this.leftArm.shoulder.rotation.x = -0.8 + t * 0.9;
+          this.leftArm.elbow.rotation.x = -1.2;
+
+        } else {
+          const breathe = Math.sin(this.animTimer * 3.0) * 0.012;
+          this.pelvis.position.y = 0.87 + breathe;
+          this.torso.rotation.x = 0.24;
+          this.torso.rotation.y = 0;
+
+          this.leftLeg.hip.rotation.x = -0.28;
+          this.leftLeg.knee.rotation.x = 0.55;
+          this.rightLeg.hip.rotation.x = -0.28;
+          this.rightLeg.knee.rotation.x = 0.55;
+
+          this.leftArm.shoulder.rotation.x = -0.68;
+          this.leftArm.shoulder.rotation.z = 0.18;
+          this.leftArm.elbow.rotation.x = -0.75;
+
+          this.rightArm.shoulder.rotation.x = -0.68;
+          this.rightArm.shoulder.rotation.z = -0.18;
+          this.rightArm.elbow.rotation.x = -0.75;
+        }
+      }
+
+      updateBatterAnimation(dt) {
+        if (this.animState === 'SWING') {
+          const t = this.animTimer;
+          if (t < 0.35) {
+            const p = t / 0.35;
+            this.torso.rotation.y = -0.65 * p;
+            this.rightArm.shoulder.rotation.x = -1.3 - 0.5 * p;
+            this.rightArm.elbow.rotation.x = -1.1;
+            this.leftArm.shoulder.rotation.x = -1.4 * p;
+            this.leftArm.elbow.rotation.x = -0.4;
+            this.bat.rotation.x = -0.6 * p;
+          } else {
+            const p = Math.min(1, (t - 0.35) / 0.25);
+            const ease = 1 - Math.pow(1 - p, 3);
+            this.torso.rotation.y = -0.65 + ease * 1.55;
+            this.rightArm.shoulder.rotation.x = -1.3;
+            this.rightArm.elbow.rotation.x = -0.5;
+            this.leftArm.shoulder.rotation.x = -1.2;
+            this.leftArm.elbow.rotation.x = -0.6;
+            this.bat.rotation.x = -0.6 + ease * 1.95;
+            this.bat.rotation.z = -ease * 0.7;
+          }
+        } else {
+          this.pelvis.position.y = 0.91;
+          this.torso.rotation.x = 0.08;
+          this.torso.rotation.y = -0.25;
+          this.leftLeg.hip.rotation.x = -0.12;
+          this.leftLeg.knee.rotation.x = 0.24;
+          this.rightLeg.hip.rotation.x = -0.12;
+          this.rightLeg.knee.rotation.x = 0.24;
+
+          this.rightArm.shoulder.rotation.x = -1.1;
+          this.rightArm.elbow.rotation.x = -1.0;
+          this.leftArm.shoulder.rotation.x = -0.7;
+          this.leftArm.elbow.rotation.x = -0.8;
+          if (this.bat) {
+            this.bat.rotation.set(-0.25, 0, -0.2);
+          }
+        }
+      }
+    }
+
+    /**
+     * =========================================================================
+     * 4. BallPhysics: 3次元野球ボール物理演算・軌道予測・地面影
+     * =========================================================================
+     */
+    class BallPhysics {
+      constructor(scene) {
+        this.scene = scene;
+        this.position = new THREE.Vector3(0, 1.1, 0);
+        this.velocity = new THREE.Vector3(0, 0, 0);
+        this.active = false;
+        this.mode = 'IDLE'; // IDLE, BATTED, THROWN
+        this.hasBounced = false;
+        this.bounceCount = 0;
+        this.flightTime = 0;
+        this.maxDistance = 0;
+        this.firstBounceDist = 0;
+        this.isHomeRun = false;
+        this.backspinFactor = 1.0;
+
+        this.buildVisuals();
+      }
+
+      buildVisuals() {
+        const ballGeo = new THREE.SphereGeometry(GameConfig.physics.ballRadius, 16, 16);
+        const ballMat = new THREE.MeshStandardMaterial({
+          color: 0xffffff,
+          roughness: 0.35,
+          emissive: 0xffffff,
+          emissiveIntensity: 0.14,
+        });
+        this.mesh = new THREE.Mesh(ballGeo, ballMat);
+        this.mesh.castShadow = true;
+        this.mesh.visible = false;
+        this.scene.add(this.mesh);
+
+        const shadowGeo = new THREE.CircleGeometry(0.45, 24);
+        shadowGeo.rotateX(-Math.PI / 2);
+        const shadowMat = new THREE.MeshBasicMaterial({
+          color: 0x051508,
+          transparent: true,
+          opacity: 0.65,
+        });
+        this.groundShadow = new THREE.Mesh(shadowGeo, shadowMat);
+        this.groundShadow.position.y = 0.03;
+        this.groundShadow.visible = false;
+        this.scene.add(this.groundShadow);
+
+        const targetGeo = new THREE.RingGeometry(0.55, 0.85, 32);
+        targetGeo.rotateX(-Math.PI / 2);
+        const targetMat = new THREE.MeshBasicMaterial({
+          color: 0xfacc15,
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 0.75,
+        });
+        this.landingMarker = new THREE.Mesh(targetGeo, targetMat);
+        this.landingMarker.position.y = 0.035;
+        this.landingMarker.visible = false;
+        this.scene.add(this.landingMarker);
+      }
+
+      launchBattedBall(origin, speedMps, launchAngleDeg, sprayAngleDeg, backspin = 1.0) {
+        this.position.copy(origin);
+        const elev = THREE.MathUtils.degToRad(launchAngleDeg);
+        const azim = THREE.MathUtils.degToRad(sprayAngleDeg);
+
+        const vHoriz = speedMps * Math.cos(elev);
+        this.velocity.set(
+          vHoriz * Math.sin(azim),
+          speedMps * Math.sin(elev),
+          -vHoriz * Math.cos(azim)
+        );
+
+        this.active = true;
+        this.mode = 'BATTED';
+        this.hasBounced = false;
+        this.bounceCount = 0;
+        this.flightTime = 0;
+        this.maxDistance = 0;
+        this.firstBounceDist = 0;
+        this.isHomeRun = false;
+        this.backspinFactor = backspin;
+
+        this.mesh.position.copy(this.position);
+        this.mesh.visible = true;
+        this.groundShadow.visible = true;
+
+        const pred = this.predictTrajectory();
+        this.landingMarker.position.set(pred.landingPoint.x, 0.035, pred.landingPoint.z);
+        this.landingMarker.visible = true;
+        return pred;
+      }
+
+      // 送球軌道計算：ターゲットのグラブ高さ(約1.2m)へ正確な放物線で投げる
+      launchThrow(origin, targetPos, speedMps) {
+        this.position.copy(origin);
+        this.position.y = Math.max(1.35, origin.y);
+
+        const targetHeight = 1.25;
+        const dx = targetPos.x - this.position.x;
+        const dz = targetPos.z - this.position.z;
+        const dist = Math.hypot(dx, dz);
+        const dy = targetHeight - this.position.y;
+
+        const g = GameConfig.physics.gravity;
+        const flightT = Math.max(0.28, dist / (speedMps * 0.94));
+        const vx = dx / flightT;
+        const vz = dz / flightT;
+        const vy = (dy + 0.5 * g * flightT * flightT) / flightT;
+
+        this.velocity.set(vx, vy, vz);
+        this.active = true;
+        this.mode = 'THROWN';
+        this.backspinFactor = 0.25;
+        this.landingMarker.visible = false;
+      }
+
+      hide() {
+        this.active = false;
+        this.mode = 'IDLE';
+        this.mesh.visible = false;
+        this.groundShadow.visible = false;
+        this.landingMarker.visible = false;
+      }
+
+      predictTrajectory() {
+        const simPos = this.position.clone();
+        const simVel = this.velocity.clone();
+        const dt = 0.02;
+        const g = GameConfig.physics.gravity;
+        const drag = GameConfig.physics.dragCoeff;
+        const lift = GameConfig.physics.magnusLift * this.backspinFactor;
+
+        let landingPoint = simPos.clone();
+        let timeToLand = 0;
+        let foundFirstBounce = false;
+
+        for (let t = 0; t < 7.5; t += dt) {
+          const speed = simVel.length();
+          const ax = -drag * speed * simVel.x;
+          const az = -drag * speed * simVel.z;
+          const ay = -g - drag * speed * simVel.y + lift * Math.hypot(simVel.x, simVel.z);
+
+          simVel.x += ax * dt;
+          simVel.y += ay * dt;
+          simVel.z += az * dt;
+
+          simPos.x += simVel.x * dt;
+          simPos.y += simVel.y * dt;
+          simPos.z += simVel.z * dt;
+
+          if (!foundFirstBounce && simPos.y <= GameConfig.physics.ballRadius && simVel.y < 0) {
+            foundFirstBounce = true;
+            landingPoint.set(simPos.x, 0, simPos.z);
+            timeToLand = t;
+          }
+
+          const radialDist = Math.hypot(simPos.x, simPos.z);
+          if (foundFirstBounce && (radialDist >= 55.0 || simVel.length() < 9.0)) {
+            return {
+              landingPoint,
+              interceptPoint: new THREE.Vector3(simPos.x, 0, simPos.z),
+              timeToLand,
+              isGrounderLike: timeToLand < 0.85,
+            };
+          }
+        }
+
+        if (!foundFirstBounce) {
+          landingPoint.set(simPos.x, 0, simPos.z);
+          timeToLand = 4.2;
+        }
+
+        return {
+          landingPoint,
+          interceptPoint: landingPoint.clone(),
+          timeToLand,
+          isGrounderLike: timeToLand < 0.85,
+        };
+      }
+
+      update(dt) {
+        if (!this.active) return;
+
+        const subSteps = 3;
+        const subDt = dt / subSteps;
+        const g = GameConfig.physics.gravity;
+        const drag = GameConfig.physics.dragCoeff;
+        const lift = (this.mode === 'BATTED' && !this.hasBounced)
+          ? GameConfig.physics.magnusLift * this.backspinFactor
+          : 0;
+
+        for (let i = 0; i < subSteps; i++) {
+          const speed = this.velocity.length();
+          const horizSpeed = Math.hypot(this.velocity.x, this.velocity.z);
+
+          const ax = -drag * speed * this.velocity.x;
+          const az = -drag * speed * this.velocity.z;
+          const ay = -g - drag * speed * this.velocity.y + lift * horizSpeed;
+
+          this.velocity.x += ax * subDt;
+          this.velocity.y += ay * subDt;
+          this.velocity.z += az * subDt;
+
+          this.position.x += this.velocity.x * subDt;
+          this.position.y += this.velocity.y * subDt;
+          this.position.z += this.velocity.z * subDt;
+
+          const angle = Math.atan2(this.position.x, -this.position.z);
+          if (Math.abs(angle) <= Math.PI * 0.26) {
+            const fenceR = StadiumBuilder.getFenceRadiusAtAngle(angle) - 0.35;
+            const curR = Math.hypot(this.position.x, this.position.z);
+            if (curR >= fenceR) {
+              if (!this.hasBounced && this.position.y > GameConfig.field.fenceHeight && this.mode === 'BATTED') {
+                this.isHomeRun = true;
+                this.maxDistance = Math.max(this.maxDistance, curR);
+              } else if (this.position.y <= GameConfig.field.fenceHeight) {
+                const nx = -this.position.x / curR;
+                const nz = -this.position.z / curR;
+                const dot = this.velocity.x * nx + this.velocity.z * nz;
+                if (dot < 0) {
+                  this.velocity.x = (this.velocity.x - 1.55 * dot * nx) * 0.62;
+                  this.velocity.z = (this.velocity.z - 1.55 * dot * nz) * 0.62;
+                  this.position.x = -nx * (fenceR - 0.05);
+                  this.position.z = -nz * (fenceR - 0.05);
+                  this.hasBounced = true;
+                }
+              }
+            }
+          }
+
+          const rBall = GameConfig.physics.ballRadius;
+          if (this.position.y <= rBall) {
+            this.position.y = rBall;
+            if (!this.hasBounced && this.mode === 'BATTED') {
+              this.hasBounced = true;
+              this.firstBounceDist = Math.hypot(this.position.x, this.position.z);
+              this.maxDistance = this.firstBounceDist;
+            }
+            this.bounceCount++;
+
+            if (Math.abs(this.velocity.y) > 1.35) {
+              this.velocity.y = -this.velocity.y * GameConfig.physics.restitution;
+              this.velocity.x *= GameConfig.physics.grassFriction;
+              this.velocity.z *= GameConfig.physics.grassFriction;
+            } else {
+              this.velocity.y = 0;
+              if (horizSpeed > 0.05) {
+                const decel = GameConfig.physics.rollingFriction * subDt;
+                const newSpeed = Math.max(0, horizSpeed - decel);
+                const ratio = newSpeed / horizSpeed;
+                this.velocity.x *= ratio;
+                this.velocity.z *= ratio;
+              } else {
+                this.velocity.set(0, 0, 0);
+              }
+            }
+          }
+        }
+
+        if (this.mode === 'BATTED' && !this.hasBounced) {
+          this.flightTime += dt;
+          this.maxDistance = Math.max(this.maxDistance, Math.hypot(this.position.x, this.position.z));
+        }
+
+        this.mesh.position.copy(this.position);
+        this.groundShadow.position.set(this.position.x, 0.03, this.position.z);
+
+        const height = Math.max(0, this.position.y - GameConfig.physics.ballRadius);
+        const shadowScale = THREE.MathUtils.clamp(1.0 + height * 0.055, 0.85, 2.4);
+        const shadowOpacity = THREE.MathUtils.clamp(0.72 - height * 0.022, 0.16, 0.72);
+        this.groundShadow.scale.set(shadowScale, shadowScale, 1);
+        this.groundShadow.material.opacity = shadowOpacity;
+      }
+    }
+
+    /**
+     * =========================================================================
+     * 5. DefenseAI: 内野手4人・外野手3人、計7人全員の守備連動＆送球AI
+     * =========================================================================
+     */
+    class DefenseAI {
+      constructor(scene) {
+        this.scene = scene;
+        this.fielders = [];
+        this.primaryFielder = null;
+        this.receiverFielder = null; // 現在の送球先（1Bカバー、カットマン、2Bカバー等）
+        this.cutmanFielder = null;
+        this.secondBaseCoverFielder = null;
+
+        this.state = 'READY'; // READY, REACTING, PURSUING, RELAY_ACTIVE, RETURNING
+        this.playPhaseSub = 'NONE'; // CATCHING, THROW_WINDUP, THROW_IN_FLIGHT, CUTMAN_WINDUP, CUTMAN_TO_2B
+        this.reactionTimer = 0;
+        this.actionTimer = 0;
+        this.routeDescription = '';
+
+        this.spawnAllFielders();
+      }
+
+      spawnAllFielders() {
+        const pConfigs = GameConfig.players.positions;
+        const keys = ['1', '2', '6', '5', 'LF', 'CF', 'RF'];
+
+        keys.forEach((key) => {
+          const cfg = pConfigs[key];
+          const character = new PlayerCharacter({
+            name: cfg.name,
+            number: cfg.num,
+            jerseyColor: 0xf8fafc,
+            capColor: 0x1e40af,
+            isBatter: false,
+          });
+          character.root.position.copy(cfg.pos);
+          character.root.lookAt(0, 0, 0);
+          this.scene.add(character.root);
+
+          this.fielders.push({
+            key: key,
+            id: cfg.id,
+            name: cfg.name,
+            homePos: cfg.pos.clone(),
+            position: cfg.pos.clone(),
+            velocity: new THREE.Vector3(0, 0, 0),
+            targetPos: cfg.pos.clone(),
+            reactionDelay: 0.22,
+            character,
+          });
+        });
+      }
+
+      getFielderById(id) {
+        return this.fielders.find((f) => f.id === id);
+      }
+
+      onBallHit(prediction) {
+        this.state = 'REACTING';
+        this.playPhaseSub = 'CATCHING';
+        this.reactionTimer = 0;
+        this.actionTimer = 0;
+        this.receiverFielder = null;
+        this.cutmanFielder = null;
+        this.secondBaseCoverFielder = null;
+
+        const target = prediction.interceptPoint;
+        const distFromHome = Math.hypot(target.x, target.z);
+
+        // 内野打球か外野打球かを判定
+        const isInfield = distFromHome < 36.0 || prediction.isGrounderLike;
+
+        const candidates = isInfield
+          ? this.fielders.filter((f) => ['1B', '2B', 'SS', '3B'].includes(f.id))
+          : this.fielders.filter((f) => ['LF', 'CF', 'RF'].includes(f.id));
+
+        let minDist = Infinity;
+        let chosen = candidates[0];
+
+        candidates.forEach((f) => {
+          f.reactionDelay = THREE.MathUtils.randFloat(
+            GameConfig.players.reactionDelayMin,
+            GameConfig.players.reactionDelayMax
+          );
+          const d = f.position.distanceTo(target);
+          if (d < minDist) {
+            minDist = d;
+            chosen = f;
+          }
+        });
+
+        this.primaryFielder = chosen;
+
+        const d = GameConfig.field.baseDistance;
+        const s = Math.SQRT1_2;
+        const firstBase = new THREE.Vector3(d * s, 0, -d * s);
+        const secondBase = new THREE.Vector3(0, 0, -d * Math.SQRT2);
+        const thirdBase = new THREE.Vector3(-d * s, 0, -d * s);
+
+        if (isInfield) {
+          // === ルール1：内野に打球が飛んだ場合 ===
+          // 一塁手自身が捕球する場合は二塁手が一塁ベースカバーに入る
+          const firstCoverFielder = (chosen.id === '1B')
+            ? this.getFielderById('2B')
+            : this.getFielderById('1B');
+
+          this.receiverFielder = firstCoverFielder;
+          this.routeDescription = `${chosen.name}→${firstCoverFielder.name}(1Bカバー)`;
+
+          this.fielders.forEach((f) => {
+            if (f === chosen) {
+              f.targetPos.copy(target);
+            } else if (f === firstCoverFielder) {
+              // 一塁ベース上（やや内野側）へベースカバー
+              f.targetPos.set(firstBase.x - 0.55, 0, firstBase.z + 0.55);
+            } else if (f.id === '2B' || f.id === 'SS') {
+              // 捕球しない二遊間は二塁ベースカバー
+              f.targetPos.set(secondBase.x, 0, secondBase.z + 0.6);
+            } else if (f.id === '3B') {
+              // 捕球しない三塁手は三塁ベースカバー
+              f.targetPos.set(thirdBase.x + 0.55, 0, thirdBase.z + 0.55);
+            } else {
+              // 外野手は打球方向の後方へバックアップ
+              const backDir = target.clone().normalize();
+              f.targetPos.copy(f.homePos).addScaledVector(backDir, 5.5);
+            }
+          });
+        } else {
+          // === ルール2：外野に打球が飛んだ場合 ===
+          // レフト・センター方向なら遊撃手、ライト方向なら二塁手がカットマン
+          const isLeftOrCenter = target.x <= 4.0;
+          this.cutmanFielder = isLeftOrCenter ? this.getFielderById('SS') : this.getFielderById('2B');
+          this.secondBaseCoverFielder = isLeftOrCenter ? this.getFielderById('2B') : this.getFielderById('SS');
+          this.receiverFielder = this.cutmanFielder;
+
+          this.routeDescription = `${chosen.name}→${this.cutmanFielder.name}(中継)→${this.secondBaseCoverFielder.name}(2Bカバー)`;
+
+          this.fielders.forEach((f) => {
+            if (f === chosen) {
+              f.targetPos.copy(target);
+            } else if (f === this.cutmanFielder) {
+              // 外野手と二塁ベースを結ぶ中継地点へ移動
+              const cutPos = new THREE.Vector3().lerpVectors(target, secondBase, 0.48);
+              f.targetPos.copy(cutPos);
+            } else if (f === this.secondBaseCoverFielder) {
+              // 二塁ベースカバー
+              f.targetPos.set(secondBase.x, 0, secondBase.z + 0.5);
+            } else if (f.id === '1B') {
+              // 一塁ベースカバー
+              f.targetPos.set(firstBase.x - 0.5, 0, firstBase.z + 0.5);
+            } else if (f.id === '3B') {
+              // 三塁ベースカバー
+              f.targetPos.set(thirdBase.x + 0.5, 0, thirdBase.z + 0.5);
+            } else {
+              // 他の外野手は後方バックアップ
+              const backDir = target.clone().normalize();
+              f.targetPos.copy(f.homePos).addScaledVector(backDir, 6.0);
+            }
+          });
+        }
+      }
+
+      resetPositions() {
+        this.state = 'RETURNING';
+        this.playPhaseSub = 'NONE';
+        this.primaryFielder = null;
+        this.receiverFielder = null;
+        this.cutmanFielder = null;
+        this.secondBaseCoverFielder = null;
+
+        this.fielders.forEach((f) => {
+          f.targetPos.copy(f.homePos);
+        });
+      }
+
+      update(dt, ball) {
+        let event = null;
+
+        if (this.state === 'REACTING' || this.state === 'PURSUING') {
+          this.reactionTimer += dt;
+          if (this.primaryFielder && ball.active && ball.mode === 'BATTED') {
+            if (ball.hasBounced) {
+              const leadTime = Math.min(0.26, ball.velocity.length() * 0.02);
+              const leadPos = new THREE.Vector3(
+                ball.position.x + ball.velocity.x * leadTime,
+                0,
+                ball.position.z + ball.velocity.z * leadTime
+              );
+              this.primaryFielder.targetPos.copy(leadPos);
+            } else {
+              const pred = ball.predictTrajectory();
+              this.primaryFielder.targetPos.copy(pred.landingPoint);
+            }
+          }
+        }
+
+        // 全7人の移動・姿勢・アニメーション更新
+        this.fielders.forEach((f) => {
+          const canMove =
+            this.state === 'RETURNING' ||
+            ((this.state === 'REACTING' || this.state === 'PURSUING' || this.state === 'RELAY_ACTIVE') &&
+              this.reactionTimer >= f.reactionDelay);
+
+          if (!canMove) {
+            f.velocity.multiplyScalar(0.85);
+            f.character.setState('IDLE');
+            f.character.update(dt, 0);
+            return;
+          }
+
+          const toTarget = new THREE.Vector3().subVectors(f.targetPos, f.position);
+          toTarget.y = 0;
+          const dist = toTarget.length();
+
+          if (dist > 0.22) {
+            const dir = toTarget.clone().divideScalar(dist);
+            const desiredSpeed = Math.min(
+              GameConfig.players.maxSpeed,
+              Math.sqrt(2 * GameConfig.players.deceleration * dist)
+            );
+            const desiredVel = dir.multiplyScalar(desiredSpeed);
+            const accel = desiredSpeed > f.velocity.length()
+              ? GameConfig.players.acceleration
+              : GameConfig.players.deceleration;
+
+            const velDiff = desiredVel.sub(f.velocity);
+            const maxChange = accel * dt;
+            if (velDiff.length() > maxChange) {
+              velDiff.normalize().multiplyScalar(maxChange);
+            }
+            f.velocity.add(velDiff);
+          } else {
+            f.velocity.multiplyScalar(Math.max(0, 1 - 14 * dt));
+            if (this.state === 'RETURNING' && f.velocity.length() < 0.1) {
+              f.position.copy(f.homePos);
+              f.velocity.set(0, 0, 0);
+            }
+          }
+
+          f.position.addScaledVector(f.velocity, dt);
+          f.character.root.position.copy(f.position);
+
+          const speed = f.velocity.length();
+          if (speed > 0.45) {
+            const targetAngle = Math.atan2(f.velocity.x, f.velocity.z);
+            const curAngle = f.character.root.rotation.y;
+            const diff = Math.atan2(Math.sin(targetAngle - curAngle), Math.cos(targetAngle - curAngle));
+            f.character.root.rotation.y += diff * Math.min(1, 14 * dt);
+            f.character.setState('RUN');
+          } else {
+            // 停止時はボールまたは送球者の方を向く
+            const lookTarget = (ball.active && this.state !== 'RETURNING')
+              ? new THREE.Vector3(ball.position.x, 0, ball.position.z)
+              : new THREE.Vector3(0, 0, 0);
+            const targetAngle = Math.atan2(lookTarget.x - f.position.x, lookTarget.z - f.position.z);
+            const curAngle = f.character.root.rotation.y;
+            const diff = Math.atan2(Math.sin(targetAngle - curAngle), Math.cos(targetAngle - curAngle));
+            f.character.root.rotation.y += diff * Math.min(1, 12 * dt);
+
+            // 状況に応じたポーズ切り替え
+            if (f === this.primaryFielder && ball.active && ball.mode === 'BATTED' && dist < 2.6) {
+              f.character.setState('CATCH');
+            } else if (f === this.primaryFielder && this.playPhaseSub === 'THROW_WINDUP') {
+              f.character.setState('THROW');
+            } else if (f === this.cutmanFielder && this.playPhaseSub === 'CUTMAN_WINDUP') {
+              f.character.setState('THROW');
+            } else if (f === this.receiverFielder && this.state === 'RELAY_ACTIVE') {
+              // 送球を受けるカバー役はグラブを構える
+              f.character.setState('CATCH');
+            } else {
+              f.character.setState('IDLE');
+            }
+          }
+
+          f.character.update(dt, speed);
+        });
+
+        // 1. 打球の捕球判定
+        if ((this.state === 'REACTING' || this.state === 'PURSUING') && this.primaryFielder && ball.active && ball.mode === 'BATTED') {
+          const pf = this.primaryFielder;
+          const horizDist = Math.hypot(ball.position.x - pf.position.x, ball.position.z - pf.position.z);
+          const isInfieldFielder = ['1B', '2B', 'SS', '3B'].includes(pf.id);
+          const catchRadius = ball.hasBounced
+            ? GameConfig.players.fieldRadiusGround
+            : GameConfig.players.catchRadiusAir;
+
+          if (horizDist <= catchRadius && ball.position.y <= 2.35) {
+            const isAirOut = !ball.hasBounced;
+            let resultCategory = '';
+            let isOut = false;
+
+            if (isInfieldFielder) {
+              resultCategory = isAirOut ? `${pf.name}ライナーアウト` : `${pf.name}ゴロ捕球`;
+              isOut = true;
+            } else {
+              if (isAirOut) {
+                resultCategory = '外野フライアウト';
+                isOut = true;
+              } else {
+                const initDist = Math.hypot(pf.homePos.x, pf.homePos.z);
+                resultCategory = (ball.firstBounceDist > initDist - 4.0) ? '外野長打' : '外野単打';
+                isOut = false;
+              }
+            }
+
+            this.state = 'RELAY_ACTIVE';
+            this.playPhaseSub = 'THROW_WINDUP';
+            this.actionTimer = 0.30; // 捕球からステップ・送球までの間
+            pf.velocity.set(0, 0, 0);
+            pf.character.setState('THROW');
+
+            // ボールを捕球者の手元に保持
+            ball.velocity.set(0, 0, 0);
+            ball.position.set(pf.position.x, 1.35, pf.position.z);
+            ball.mesh.position.copy(ball.position);
+            ball.landingMarker.visible = false;
+
+            event = {
+              type: 'FIELD_CATCH',
+              resultCategory,
+              isOut,
+              fielder: pf,
+              route: this.routeDescription,
+            };
+          }
+        }
+
+        // 2. 捕球後の送球アクション（内野→1Bカバー、または外野→カットマン）
+        if (this.state === 'RELAY_ACTIVE' && this.playPhaseSub === 'THROW_WINDUP' && this.primaryFielder && this.receiverFielder) {
+          this.actionTimer -= dt;
+          const pf = this.primaryFielder;
+          const targetF = this.receiverFielder;
+
+          pf.character.root.lookAt(targetF.position.x, 0, targetF.position.z);
+          ball.position.set(pf.position.x, 1.45, pf.position.z);
+          ball.mesh.position.copy(ball.position);
+
+          if (this.actionTimer <= 0) {
+            const isInfield = ['1B', '2B', 'SS', '3B'].includes(pf.id);
+            const throwSpd = isInfield ? GameConfig.players.infieldThrowSpeed : GameConfig.players.outfieldThrowSpeed;
+            ball.launchThrow(pf.position, targetF.position, throwSpd);
+            this.playPhaseSub = 'THROW_IN_FLIGHT';
+
+            event = {
+              type: 'THROW_RELEASED',
+              from: pf.name,
+              to: targetF.name,
+              isCutman: !isInfield,
+            };
+          }
+        }
+
+        // 3. 送球の到達・中継・プレイ完了判定
+        if (this.state === 'RELAY_ACTIVE' && this.playPhaseSub === 'THROW_IN_FLIGHT' && ball.active && ball.mode === 'THROWN' && this.receiverFielder) {
+          const rec = this.receiverFielder;
+          const distToRec = Math.hypot(ball.position.x - rec.position.x, ball.position.z - rec.position.z);
+
+          if (distToRec < 1.35 || ball.position.y <= 0.25) {
+            if (this.cutmanFielder && rec === this.cutmanFielder && this.secondBaseCoverFielder) {
+              // カットマンが捕球 → 二塁ベースカバーへ転送球準備
+              this.playPhaseSub = 'CUTMAN_WINDUP';
+              this.actionTimer = 0.25;
+              this.receiverFielder = this.secondBaseCoverFielder;
+              rec.velocity.set(0, 0, 0);
+              rec.character.setState('THROW');
+              ball.velocity.set(0, 0, 0);
+              ball.position.set(rec.position.x, 1.40, rec.position.z);
+              ball.mesh.position.copy(ball.position);
+            } else {
+              // 一塁カバー（または二塁カバー）が捕球 → 1プレイ完了！
+              rec.character.setState('CATCH');
+              event = {
+                type: 'PLAY_COMPLETED',
+                receiver: rec,
+              };
+            }
+          }
+        }
+
+        // 4. カットマンからの転送球リリース
+        if (this.state === 'RELAY_ACTIVE' && this.playPhaseSub === 'CUTMAN_WINDUP' && this.cutmanFielder && this.secondBaseCoverFielder) {
+          this.actionTimer -= dt;
+          const cm = this.cutmanFielder;
+          const sb = this.secondBaseCoverFielder;
+
+          cm.character.root.lookAt(sb.position.x, 0, sb.position.z);
+          ball.position.set(cm.position.x, 1.45, cm.position.z);
+          ball.mesh.position.copy(ball.position);
+
+          if (this.actionTimer <= 0) {
+            ball.launchThrow(cm.position, sb.position, GameConfig.players.infieldThrowSpeed);
+            this.playPhaseSub = 'THROW_IN_FLIGHT';
+            event = {
+              type: 'RELAY_RELEASED',
+              from: cm.name,
+              to: sb.name,
+            };
+          }
+        }
+
+        // 5. 定位置への帰還完了チェック
+        if (this.state === 'RETURNING') {
+          const allHome = this.fielders.every((f) => f.position.distanceTo(f.homePos) < 0.25);
+          if (allHome) {
+            this.state = 'READY';
+          }
+        }
+
+        return event;
+      }
+    }
+
+    /**
+     * =========================================================================
+     * 6. CameraController: 視点自動追従＆ユーザー操作管理
+     * =========================================================================
+     */
+    class CameraController {
+      constructor(camera, domElement) {
+        this.camera = camera;
+        this.domElement = domElement;
+
+        this.mode = 'AUTO';
+        this.homeCamPos = new THREE.Vector3(0, 5.2, 14.5);
+        this.homeTarget = new THREE.Vector3(0, 2.0, -45.0);
+
+        this.currentPos = this.homeCamPos.clone();
+        this.currentTarget = this.homeTarget.clone();
+        this.desiredPos = this.homeCamPos.clone();
+        this.desiredTarget = this.homeTarget.clone();
+
+        this.userYaw = 0;
+        this.userPitch = 0;
+        this.userZoom = 1.0;
+        this.isDragging = false;
+        this.prevMouse = { x: 0, y: 0 };
+
+        this.bindPointerEvents();
+        this.resetToHome(true);
+      }
+
+      bindPointerEvents() {
+        this.domElement.addEventListener('pointerdown', (e) => {
+          this.isDragging = true;
+          this.prevMouse = { x: e.clientX, y: e.clientY };
+        });
+
+        window.addEventListener('pointermove', (e) => {
+          if (!this.isDragging) return;
+          const dx = e.clientX - this.prevMouse.x;
+          const dy = e.clientY - this.prevMouse.y;
+          this.prevMouse = { x: e.clientX, y: e.clientY };
+
+          this.userYaw -= dx * 0.0045;
+          this.userPitch = THREE.MathUtils.clamp(this.userPitch + dy * 0.0035, -0.35, 0.65);
+        });
+
+        window.addEventListener('pointerup', () => {
+          this.isDragging = false;
+        });
+
+        this.domElement.addEventListener('wheel', (e) => {
+          e.preventDefault();
+          this.userZoom = THREE.MathUtils.clamp(this.userZoom + e.deltaY * 0.0008, 0.45, 1.85);
+        }, { passive: false });
+      }
+
+      toggleMode() {
+        this.mode = this.mode === 'AUTO' ? 'HOME' : 'AUTO';
+        this.userYaw = 0;
+        this.userPitch = 0;
+        this.userZoom = 1.0;
+        if (this.mode === 'HOME') {
+          this.resetToHome(false);
+        }
+        return this.mode;
+      }
+
+      resetToHome(immediate = false) {
+        this.desiredPos.copy(this.homeCamPos);
+        this.desiredTarget.copy(this.homeTarget);
+        if (immediate) {
+          this.currentPos.copy(this.homeCamPos);
+          this.currentTarget.copy(this.homeTarget);
+          this.camera.position.copy(this.currentPos);
+          this.camera.lookAt(this.currentTarget);
+        }
+      }
+
+      update(dt, ball, defenseAI) {
+        if (this.mode === 'AUTO') {
+          if (ball.active && ball.mode === 'BATTED') {
+            const pf = defenseAI.primaryFielder;
+            const focus = pf
+              ? new THREE.Vector3().lerpVectors(ball.position, pf.position, 0.35)
+              : ball.position.clone();
+
+            focus.y = Math.max(1.2, ball.position.y * 0.45);
+            this.desiredTarget.lerp(focus, Math.min(1, 5.5 * dt));
+
+            const distFromHome = Math.hypot(ball.position.x, ball.position.z);
+            const zoomFactor = THREE.MathUtils.clamp(distFromHome / 95, 0, 1);
+
+            const camX = ball.position.x * 0.36;
+            const camY = 5.8 + zoomFactor * 9.0 + Math.max(0, ball.position.y * 0.25);
+            const camZ = 14.5 - zoomFactor * 34.0;
+
+            this.desiredPos.set(camX, camY, camZ);
+            this.currentPos.lerp(this.desiredPos, Math.min(1, 3.2 * dt));
+            this.currentTarget.copy(this.desiredTarget);
+
+          } else if (ball.active && ball.mode === 'THROWN') {
+            const rec = defenseAI.receiverFielder;
+            const targetFocus = rec
+              ? new THREE.Vector3().lerpVectors(ball.position, rec.position, 0.45)
+              : new THREE.Vector3(0, 1.2, -25);
+            this.desiredTarget.lerp(targetFocus, Math.min(1, 5.5 * dt));
+            this.desiredPos.set(ball.position.x * 0.25, 8.8, 4.0);
+            this.currentPos.lerp(this.desiredPos, Math.min(1, 3.2 * dt));
+            this.currentTarget.copy(this.desiredTarget);
+
+          } else {
+            this.currentPos.lerp(this.homeCamPos, Math.min(1, 2.5 * dt));
+            this.currentTarget.lerp(this.homeTarget, Math.min(1, 2.5 * dt));
+          }
+        } else {
+          this.currentPos.lerp(this.homeCamPos, Math.min(1, 3.0 * dt));
+          this.currentTarget.lerp(this.homeTarget, Math.min(1, 3.0 * dt));
+        }
+
+        const offset = new THREE.Vector3().subVectors(this.currentPos, this.currentTarget);
+        offset.multiplyScalar(this.userZoom);
+        offset.applyAxisAngle(new THREE.Vector3(0, 1, 0), this.userYaw);
+        offset.y = Math.max(1.5, offset.y + this.userPitch * 22.0);
+
+        this.camera.position.copy(this.currentTarget).add(offset);
+        this.camera.lookAt(this.currentTarget);
+      }
+    }
+
+    /**
+     * =========================================================================
+     * 7. LoggerUI: ログ管理＆コピー機能
+     * =========================================================================
+     */
+    class LoggerUI {
+      constructor() {
+        this.logs = [];
+        this.maxLogs = 5;
+        this.listEl = document.getElementById('log-list');
+        this.copyBtn = document.getElementById('btn-copy-log');
+        this.paramSummaryEl = document.getElementById('param-summary');
+
+        this.renderParamHeader();
+        this.copyBtn.addEventListener('click', () => this.copyToClipboard());
+      }
+
+      renderParamHeader() {
+        const p = GameConfig.physics;
+        this.paramSummaryEl.textContent =
+          `2B/SS:二塁ベース寄り後方配置 | 物理: g=${p.gravity} / 抵抗=${p.dragCoeff} / 反発=${p.restitution}`;
+      }
+
+      addRecord(record) {
+        this.logs.unshift(record);
+        if (this.logs.length > this.maxLogs) {
+          this.logs.pop();
+        }
+        this.render();
+      }
+
+      render() {
+        if (this.logs.length === 0) {
+          this.listEl.innerHTML = `<div class="log-empty">「ノック開始」または Spaceキー で内野・外野へノック開始</div>`;
+          return;
+        }
+
+        this.listEl.innerHTML = this.logs
+          .map((item) => {
+            let resClass = 'tag-res-out';
+            if (item.result.includes('単打')) resClass = 'tag-res-single';
+            else if (item.result.includes('長打')) resClass = 'tag-res-extra';
+            else if (item.result.includes('本塁打')) resClass = 'tag-res-hr';
+
+            return `
+              <div class="log-item">
+                <div class="log-item-top">
+                  <span>#${item.id} <span style="color:#38bdf8">[${item.hitType}]</span></span>
+                  <span class="${resClass}">${item.result}</span>
+                </div>
+                <div class="log-item-route">連動: ${item.route}</div>
+                <div class="log-item-metrics">
+                  初速: ${item.speedKmh.toFixed(1)}km/h | 角度: ${item.launchAngle.toFixed(1)}° | 飛距離: ${item.distance.toFixed(1)}m
+                </div>
+              </div>
+            `;
+          })
+          .join('');
+      }
+
+      formatExportText() {
+        const p = GameConfig.physics;
+        const header = [
+          '=== 3D野球ゲーム Phase 2.1 7人守備連動＆内野送球 テストログ ===',
+          `[物理設定] 重力:${p.gravity} / 空気抵抗:${p.dragCoeff} / 揚力:${p.magnusLift} / 反発:${p.restitution}`,
+          '--- 直近のプレイデータ（新しい順） ---',
+        ];
+
+        if (this.logs.length === 0) {
+          header.push('（記録データなし）');
+        } else {
+          this.logs.forEach((item) => {
+            header.push(
+              `#${item.id} | 打球: ${item.hitType} | 結果: ${item.result} | 連動ルート: ${item.route} | 初速: ${item.speedKmh.toFixed(1)}km/h | 角度: ${item.launchAngle.toFixed(1)}° | 飛距離: ${item.distance.toFixed(1)}m`
+            );
+          });
+        }
+        return header.join('\n');
+      }
+
+      copyToClipboard() {
+        const text = this.formatExportText();
+        const textarea = document.createElement('textarea');
+        textarea.value = text;
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        try {
+          document.execCommand('copy');
+          this.showCopiedFeedback();
+        } catch (err) {
+          if (navigator.clipboard) {
+            navigator.clipboard.writeText(text).then(() => this.showCopiedFeedback());
+          }
+        } finally {
+          document.body.removeChild(textarea);
+        }
+      }
+
+      showCopiedFeedback() {
+        const orig = this.copyBtn.textContent;
+        this.copyBtn.textContent = 'コピーしました！';
+        this.copyBtn.classList.add('copied');
+        setTimeout(() => {
+          this.copyBtn.textContent = orig;
+          this.copyBtn.classList.remove('copied');
+        }, 1600);
+      }
+    }
+
+    /**
+     * =========================================================================
+     * 8. GameManager: ゲーム進行・ステート管理・メインループ
+     * =========================================================================
+     */
+    class GameManager {
+      constructor() {
+        this.container = document.getElementById('canvas-container');
+        this.scene = new THREE.Scene();
+
+        this.camera = new THREE.PerspectiveCamera(
+          46,
+          window.innerWidth / window.innerHeight,
+          0.2,
+          450
+        );
+
+        this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+        this.renderer.setSize(window.innerWidth, window.innerHeight);
+        this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        this.renderer.shadowMap.enabled = true;
+        this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        this.renderer.toneMappingExposure = 1.05;
+        this.container.appendChild(this.renderer.domElement);
+
+        this.stadium = new StadiumBuilder(this.scene);
+        this.stadium.build();
+
+        this.ball = new BallPhysics(this.scene);
+        this.defenseAI = new DefenseAI(this.scene);
+        this.cameraCtrl = new CameraController(this.camera, this.renderer.domElement);
+        this.logger = new LoggerUI();
+
+        this.fungoHitter = new PlayerCharacter({
+          name: 'ノッカー',
+          number: '77',
+          jerseyColor: 0x1e293b,
+          capColor: 0xd97706,
+          isBatter: true,
+        });
+        this.fungoHitter.root.position.copy(GameConfig.fungoHitter.position);
+        this.fungoHitter.root.rotation.y = Math.PI * 0.55;
+        this.scene.add(this.fungoHitter.root);
+
+        this.playState = 'IDLE'; // IDLE, WINDUP_SWING, BALL_IN_PLAY, RELAY_THROW, PLAY_END
+        this.stateTimer = 0;
+        this.selectedHitMode = 'RANDOM';
+        this.ballCounter = 0;
+        this.currentShotMeta = null;
+
+        this.bindEvents();
+        this.clock = new THREE.Clock();
+        this.animate = this.animate.bind(this);
+        requestAnimationFrame(this.animate);
+      }
+
+      bindEvents() {
+        window.addEventListener('resize', () => {
+          this.camera.aspect = window.innerWidth / window.innerHeight;
+          this.camera.updateProjectionMatrix();
+          this.renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        const btnStart = document.getElementById('btn-start-fungo');
+        btnStart.addEventListener('click', () => this.triggerFungo());
+
+        window.addEventListener('keydown', (e) => {
+          if (e.code === 'Space') {
+            e.preventDefault();
+            this.triggerFungo();
+          }
+        });
+
+        const typeButtons = document.querySelectorAll('#hit-type-group .mode-btn');
+        typeButtons.forEach((btn) => {
+          btn.addEventListener('click', () => {
+            typeButtons.forEach((b) => b.classList.remove('active'));
+            btn.classList.add('active');
+            this.selectedHitMode = btn.dataset.type;
+          });
+        });
+
+        const btnCam = document.getElementById('btn-toggle-cam');
+        btnCam.addEventListener('click', () => {
+          const mode = this.cameraCtrl.toggleMode();
+          btnCam.textContent = mode === 'AUTO' ? '📷 視点: 自動追従' : '📷 視点: ホーム固定';
+        });
+      }
+
+      setStatusText(text) {
+        document.getElementById('status-pill').textContent = text;
+      }
+
+      showResultBanner(callText, isOut, detailText) {
+        const banner = document.getElementById('result-banner');
+        const callEl = document.getElementById('result-call');
+        const detailEl = document.getElementById('result-detail');
+
+        callEl.textContent = callText;
+        callEl.className = `result-call ${isOut ? 'out' : 'hit'}`;
+        detailEl.textContent = detailText;
+        banner.classList.add('visible');
+      }
+
+      hideResultBanner() {
+        document.getElementById('result-banner').classList.remove('visible');
+      }
+
+      triggerFungo() {
+        if (this.playState !== 'IDLE') return;
+
+        this.playState = 'WINDUP_SWING';
+        this.stateTimer = 0;
+        this.hideResultBanner();
+        this.ball.hide();
+        this.fungoHitter.setState('SWING');
+
+        document.getElementById('btn-start-fungo').disabled = true;
+        this.setStatusText('ノッカー：トスアップ → スイング中...');
+      }
+
+      executeBatContact() {
+        this.ballCounter++;
+
+        let type = this.selectedHitMode;
+        if (type === 'RANDOM') {
+          const r = Math.random();
+          if (r < 0.40) type = 'GROUNDER';
+          else if (r < 0.70) type = 'LINER';
+          else type = 'FLY';
+        }
+
+        const sprayAngle = THREE.MathUtils.randFloat(-38.0, 38.0);
+
+        let hitTypeLabel = '外野フライ';
+        let speedKmh = 135;
+        let launchAngle = 30;
+        let backspin = 1.0;
+
+        if (type === 'FLY') {
+          hitTypeLabel = '外野フライ';
+          speedKmh = THREE.MathUtils.randFloat(128, 152);
+          launchAngle = THREE.MathUtils.randFloat(28, 43);
+          backspin = 1.15;
+        } else if (type === 'LINER') {
+          hitTypeLabel = 'ライナー';
+          speedKmh = THREE.MathUtils.randFloat(132, 160);
+          launchAngle = THREE.MathUtils.randFloat(8, 19);
+          backspin = 0.65;
+        } else {
+          hitTypeLabel = '内野ゴロ';
+          speedKmh = THREE.MathUtils.randFloat(105, 138);
+          launchAngle = THREE.MathUtils.randFloat(-8, 4);
+          backspin = 0.05;
+        }
+
+        const speedMps = speedKmh / 3.6;
+        const contactOrigin = new THREE.Vector3(-0.35, 1.18, -0.15);
+
+        const prediction = this.ball.launchBattedBall(
+          contactOrigin,
+          speedMps,
+          launchAngle,
+          sprayAngle,
+          backspin
+        );
+
+        this.defenseAI.onBallHit(prediction);
+
+        this.currentShotMeta = {
+          id: this.ballCounter,
+          hitType: hitTypeLabel,
+          speedKmh,
+          launchAngle,
+          sprayAngle,
+          recorded: false,
+        };
+
+        this.playState = 'BALL_IN_PLAY';
+        const pf = this.defenseAI.primaryFielder;
+        this.setStatusText(`打球 [${hitTypeLabel}]：${pf.name}(${pf.id})がチャージ中！他6人も連動移動開始`);
+      }
+
+      finalizePlayRecord(resultText, routeText) {
+        if (!this.currentShotMeta || this.currentShotMeta.recorded) return;
+        this.currentShotMeta.recorded = true;
+
+        const record = {
+          id: this.currentShotMeta.id,
+          hitType: this.currentShotMeta.hitType,
+          speedKmh: this.currentShotMeta.speedKmh,
+          launchAngle: this.currentShotMeta.launchAngle,
+          distance: this.ball.maxDistance,
+          result: resultText,
+          route: routeText,
+        };
+
+        this.logger.addRecord(record);
+      }
+
+      animate() {
+        requestAnimationFrame(this.animate);
+        const dt = Math.min(this.clock.getDelta(), 0.05);
+
+        this.fungoHitter.update(dt);
+        if (this.playState === 'WINDUP_SWING') {
+          this.stateTimer += dt;
+          if (this.stateTimer >= 0.42) {
+            this.executeBatContact();
+          }
+        } else if (this.playState === 'BALL_IN_PLAY' && this.fungoHitter.animTimer > 1.1) {
+          this.fungoHitter.setState('IDLE');
+        }
+
+        this.ball.update(dt);
+
+        if (this.playState === 'BALL_IN_PLAY' && this.ball.isHomeRun) {
+          const pf = this.defenseAI.primaryFielder;
+          this.finalizePlayRecord('本塁打', `${pf ? pf.name : '外野'}頭上スタンドイン`);
+          this.showResultBanner(
+            'ホームラン！',
+            false,
+            `スタンドイン（飛距離 ${this.ball.maxDistance.toFixed(1)}m）`
+          );
+          this.ball.hide();
+          this.playState = 'PLAY_END';
+          this.stateTimer = 0;
+          this.defenseAI.resetPositions();
+          this.setStatusText('本塁打！守備位置へリセット中...');
+        }
+
+        const aiEvent = this.defenseAI.update(dt, this.ball);
+
+        if (aiEvent) {
+          if (aiEvent.type === 'FIELD_CATCH') {
+            this.finalizePlayRecord(aiEvent.resultCategory, aiEvent.route);
+            this.showResultBanner(
+              aiEvent.isOut ? 'アウト！' : 'ヒット！',
+              aiEvent.isOut,
+              `${aiEvent.resultCategory} ｜ 連動: ${aiEvent.route}`
+            );
+            this.setStatusText(`${aiEvent.fielder.name}が捕球！送球モーションへ...`);
+            this.playState = 'RELAY_THROW';
+          } else if (aiEvent.type === 'THROW_RELEASED') {
+            this.setStatusText(`${aiEvent.from} → ${aiEvent.to} へ送球中！`);
+          } else if (aiEvent.type === 'RELAY_RELEASED') {
+            this.setStatusText(`中継(${aiEvent.from}) → ${aiEvent.to}(二塁カバー) へ転送球！`);
+          } else if (aiEvent.type === 'PLAY_COMPLETED') {
+            this.ball.hide();
+            this.playState = 'PLAY_END';
+            this.stateTimer = 0;
+            this.defenseAI.resetPositions();
+            this.setStatusText(`${aiEvent.receiver.name}が送球キャッチ！1プレイ完了（定位置へ帰還中）`);
+          }
+        }
+
+        if (this.playState === 'PLAY_END') {
+          this.stateTimer += dt;
+          if (this.stateTimer >= 1.45) {
+            this.playState = 'IDLE';
+            document.getElementById('btn-start-fungo').disabled = false;
+            this.setStatusText('待機中：ノッカー準備完了（Spaceキーで次の打球）');
+          }
+        }
+
+        this.cameraCtrl.update(dt, this.ball, this.defenseAI);
+        this.renderer.render(this.scene, this.camera);
+      }
+    }
+
+    window.onload = function () {
+      window.baseballGame = new GameManager();
+    };
+  </script>
+</body>
+</html>
